@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta name="google-site-verification" content="KXev6b3hs7qfvonndM91MPQ2bRNDNFrOJXkV2-_EYM4" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d13">
+  <title>Space Notepad</title>
+  <style>
+    :root {
+      font-family: "Consolas", "Courier New", monospace;
+      background: #0b0d13;
+      color: #fff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      height: 100vh;
+      height: 100dvh;
+      min-height: 240px;
+      margin: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #0b0d13 url("bg.png") center / cover fixed no-repeat;
+    }
+
+    body.no-wallpaper { background-image: linear-gradient(145deg, #121827, #080a0f); }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      overflow-x: auto;
+      background: rgba(8, 10, 15, .94);
+      border-bottom: 1px solid rgba(255, 255, 255, .09);
+      scrollbar-width: none;
+    }
+
+    header::-webkit-scrollbar { display: none; }
+
+    button {
+      min-height: 38px;
+      flex: 0 0 auto;
+      padding: 0 12px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 6px;
+      background: #161b26;
+      color: #e8edf7;
+      font: 600 13px "Segoe UI", sans-serif;
+      cursor: pointer;
+    }
+
+    button:active { background: #263345; }
+    button.accent { color: #00ffcc; }
+
+    #tabs {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: stretch;
+      gap: 2px;
+      min-height: 40px;
+      padding: 4px 6px 0;
+      overflow-x: auto;
+      background: rgba(8, 10, 15, .94);
+      scrollbar-width: none;
+    }
+
+    #tabs::-webkit-scrollbar { display: none; }
+
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 190px;
+      padding: 0 10px;
+      border-bottom: 2px solid transparent;
+      color: #a7b0c2;
+      font: 13px "Segoe UI", sans-serif;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .tab.active { border-bottom-color: #00ffcc; background: rgba(22, 27, 38, .8); color: #fff; }
+    .tab-name { overflow: hidden; text-overflow: ellipsis; }
+    .tab-close { color: #9aa5b7; font-size: 15px; }
+    #new-tab { min-width: 34px; padding: 0 10px; }
+
+    main {
+      position: relative;
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      background: rgba(5, 7, 12, .43);
+    }
+
+    textarea {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      padding: 20px 18px;
+      border: 0;
+      outline: 0;
+      resize: none;
+      background: transparent;
+      color: #fff;
+      caret-color: #00ffcc;
+      font: 14px/1.5 Consolas, "Courier New", monospace;
+      tab-size: 4;
+      white-space: pre;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      background: rgba(8, 10, 15, .94);
+      color: #b8c4d9;
+      font: 12px "Segoe UI", sans-serif;
+    }
+
+    #message {
+      position: fixed;
+      z-index: 2;
+      right: 12px;
+      bottom: 42px;
+      max-width: calc(100vw - 24px);
+      padding: 9px 13px;
+      border: 1px solid rgba(0, 255, 204, .4);
+      border-radius: 6px;
+      background: #101721;
+      color: #fff;
+      font: 13px "Segoe UI", sans-serif;
+    }
+
+    #message[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <header aria-label="Document actions">
+    <button id="new" class="accent" type="button">New</button>
+    <button id="open" type="button">Open</button>
+    <button id="save" type="button">Save</button>
+    <button id="save-as" type="button">Save As</button>
+    <button id="wallpaper" type="button">Wallpaper</button>
+    <button id="zoom-in" type="button">A+</button>
+    <button id="zoom-out" type="button">A−</button>
+  </header>
+  <nav id="tabs" aria-label="Open documents"></nav>
+  <main>
+    <textarea id="editor" aria-label="Text editor" spellcheck="false"
+      autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+  </main>
+  <footer>
+    <span id="position">Ln 1, Col 1</span>
+    <span id="details">0 characters · 100% · UTF-8</span>
+  </footer>
+  <div id="message" role="status" hidden></div>
+  <input id="file-input" type="file" accept="text/*,.txt,*/*" hidden>
+  <script>
+    (function () {
+      var editor = document.querySelector("#editor");
+      var tabsElement = document.querySelector("#tabs");
+      var fileInput = document.querySelector("#file-input");
+      var message = document.querySelector("#message");
+      var docs = [];
+      var active = 0;
+      var nextId = 1;
+      var fontSize = 14;
+      var messageTimer;
+
+      function makeDocument(title, content, fileName) {
+        title = title || "Untitled";
+        content = content || "";
+        fileName = fileName || "";
+        return { id: String(nextId++), title: title, content: content, fileName: fileName,
+          modified: false, start: content.length, end: content.length,
+          scrollTop: 0, scrollLeft: 0 };
+      }
+
+      function current() {
+        return docs[active];
+      }
+
+      function findDocument(id) {
+        var index;
+        for (index = 0; index < docs.length; index++) {
+          if (docs[index].id === String(id)) return docs[index];
+        }
+        return null;
+      }
+
+      docs.push(makeDocument());
+
+      function notify(text) {
+        message.textContent = text;
+        message.removeAttribute("hidden");
+        clearTimeout(messageTimer);
+        messageTimer = setTimeout(function () {
+          message.setAttribute("hidden", "hidden");
+        }, 2400);
+      }
+
+      function storeEditor() {
+        var doc = current();
+        if (!doc) return;
+        doc.content = editor.value;
+        doc.start = editor.selectionStart;
+        doc.end = editor.selectionEnd;
+        doc.scrollTop = editor.scrollTop;
+        doc.scrollLeft = editor.scrollLeft;
+      }
+
+      function render() {
+        var doc = current();
+        var index;
+        var item;
+        var tab;
+        var name;
+        var close;
+        var add;
+        editor.value = doc.content;
+        editor.style.fontSize = fontSize + "px";
+        editor.setSelectionRange(
+          Math.min(doc.start, doc.content.length),
+          Math.min(doc.end, doc.content.length)
+        );
+        editor.scrollTop = doc.scrollTop;
+        editor.scrollLeft = doc.scrollLeft;
+        while (tabsElement.firstChild) tabsElement.removeChild(tabsElement.firstChild);
+
+        for (index = 0; index < docs.length; index++) {
+          item = docs[index];
+          tab = document.createElement("div");
+          tab.className = "tab" + (index === active ? " active" : "");
+          tab.setAttribute("role", "button");
+          tab.setAttribute("aria-label", "Open " + item.title);
+          name = document.createElement("span");
+          name.className = "tab-name";
+          name.textContent = item.title + (item.modified ? " •" : "");
+          (function (tabIndex) {
+            name.addEventListener("click", function () { switchTo(tabIndex); });
+          })(index);
+          close = document.createElement("span");
+          close.className = "tab-close";
+          close.textContent = "×";
+          close.setAttribute("role", "button");
+          close.setAttribute("aria-label", "Close " + item.title);
+          (function (tabIndex) {
+            close.addEventListener("click", function (event) {
+              event.stopPropagation();
+              closeTab(tabIndex);
+            });
+            tab.addEventListener("click", function () { switchTo(tabIndex); });
+          })(index);
+          tab.appendChild(name);
+          tab.appendChild(close);
+          tabsElement.appendChild(tab);
+        }
+
+        add = document.createElement("button");
+        add.id = "new-tab";
+        add.type = "button";
+        add.className = "accent";
+        add.textContent = "+";
+        add.setAttribute("aria-label", "New tab");
+        add.addEventListener("click", newTab);
+        tabsElement.appendChild(add);
+        updateStatus();
+      }
+
+      function updateStatus() {
+        var before = editor.value.slice(0, editor.selectionStart);
+        var line = before.split("\n");
+        document.querySelector("#position").textContent =
+          "Ln " + line.length + ", Col " + (line[line.length - 1].length + 1);
+        document.querySelector("#details").textContent =
+          editor.value.length + " characters · " +
+          Math.round(fontSize / 14 * 100) + "% · UTF-8";
+      }
+
+      function switchTo(index) {
+        if (index < 0 || index >= docs.length || index === active) return;
+        storeEditor();
+        active = index;
+        render();
+        editor.focus();
+      }
+
+      function newTab() {
+        storeEditor();
+        docs.push(makeDocument());
+        active = docs.length - 1;
+        render();
+        editor.focus();
+      }
+
+      function closeTab(index) {
+        if (docs.length === 1) {
+          docs[0] = makeDocument();
+          active = 0;
+        } else {
+          docs.splice(index, 1);
+          if (active > index) active--;
+          else if (active >= docs.length) active = docs.length - 1;
+        }
+        render();
+        editor.focus();
+      }
+
+      function openFile() {
+        if (current().content || current().modified) newTab();
+        if (window.SpaceNotepadNative) {
+          window.SpaceNotepadNative.openFile(current().id);
+          return;
+        }
+        fileInput.value = "";
+        fileInput.click();
+      }
+
+      function updateActiveTab() {
+        var tab = tabsElement.children[active];
+        if (tab) {
+          tab.querySelector(".tab-name").textContent =
+            current().title + (current().modified ? " •" : "");
+        }
+        updateStatus();
+      }
+
+      function setOpenedDocument(id, text, name) {
+        var doc = findDocument(id);
+        if (!doc) return;
+        doc.content = text;
+        doc.title = name || "Untitled";
+        doc.fileName = doc.title;
+        doc.modified = false;
+        doc.start = text.length;
+        doc.end = text.length;
+        active = docs.indexOf(doc);
+        render();
+        editor.focus();
+        notify("Opened");
+      }
+
+      function openFailed() {
+        notify("Could not open the selected file");
+      }
+
+      function browserSave(doc, asNew) {
+        var fileName = doc.fileName ||
+          (doc.title === "Untitled" ? "space_note" : doc.title) + ".txt";
+        var blob = new Blob([doc.content], { type: "text/plain;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        var saveAsName;
+        link.href = url;
+        saveAsName = doc.title === "Untitled" ? "space_note.txt"
+          : (/\.txt$/i.test(doc.title) ? doc.title : doc.title + ".txt");
+        link.download = asNew ? saveAsName : fileName;
+        link.click();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        doc.fileName = link.download;
+        doc.title = link.download;
+        doc.modified = false;
+        render();
+        notify("Saved");
+      }
+
+      function save(asNew) {
+        var doc;
+        asNew = !!asNew;
+        storeEditor();
+        doc = current();
+        try {
+          if (window.SpaceNotepadNative) {
+            window.SpaceNotepadNative.saveFile(doc.content, doc.title, doc.id, asNew);
+          } else {
+            browserSave(doc, asNew);
+          }
+        } catch (error) {
+          notify("Could not save: " + error.message);
+        }
+      }
+
+      window.SpaceNotepad = {
+        setOpenedDocument: setOpenedDocument,
+        openFailed: openFailed,
+        saveCompleted: function (id, success, name) {
+          var doc = findDocument(id);
+          if (!doc) return;
+          if (success) {
+            doc.fileName = name || doc.fileName;
+            doc.title = name || doc.title;
+            doc.modified = false;
+            render();
+            notify("Saved");
+          } else {
+            notify("Save cancelled or failed");
+          }
+        }
+      };
+
+      fileInput.addEventListener("change", function () {
+        var file = fileInput.files && fileInput.files[0];
+        var reader;
+        if (!file) return;
+        reader = new FileReader();
+        reader.onload = function () {
+          setOpenedDocument(current().id, String(reader.result || ""), file.name);
+        };
+        reader.onerror = function () { notify("Could not open the selected file"); };
+        reader.readAsText(file, "UTF-8");
+      });
+
+      editor.addEventListener("input", function () {
+        var doc = current();
+        doc.content = editor.value;
+        doc.start = editor.selectionStart;
+        doc.end = editor.selectionEnd;
+        doc.modified = true;
+        updateActiveTab();
+      });
+      editor.addEventListener("click", updateStatus);
+      editor.addEventListener("keyup", updateStatus);
+      editor.addEventListener("select", updateStatus);
+      editor.addEventListener("scroll", storeEditor);
+
+      document.querySelector("#new").addEventListener("click", newTab);
+      document.querySelector("#open").addEventListener("click", openFile);
+      document.querySelector("#save").addEventListener("click", function () { save(false); });
+      document.querySelector("#save-as").addEventListener("click", function () { save(true); });
+      document.querySelector("#wallpaper").addEventListener("click", function () {
+        document.body.classList.toggle("no-wallpaper");
+      });
+      document.querySelector("#zoom-in").addEventListener("click", function () {
+        fontSize = Math.min(40, fontSize + 2);
+        render();
+      });
+      document.querySelector("#zoom-out").addEventListener("click", function () {
+        fontSize = Math.max(8, fontSize - 2);
+        render();
+      });
+
+      document.addEventListener("keydown", function (event) {
+        var mod = event.ctrlKey || event.metaKey;
+        var key = String(event.key || "").toLowerCase();
+        if (mod && (key === "n" || event.keyCode === 78)) {
+          event.preventDefault();
+          newTab();
+        } else if (mod && (key === "t" || event.keyCode === 84)) {
+          event.preventDefault();
+          newTab();
+        } else if (mod && (key === "w" || event.keyCode === 87)) {
+          event.preventDefault();
+          closeTab(active);
+        } else if (mod && (key === "o" || event.keyCode === 79)) {
+          event.preventDefault();
+          openFile();
+        } else if (mod && (key === "s" || event.keyCode === 83)) {
+          event.preventDefault();
+          save(event.shiftKey);
+        } else if (mod && (key === "+" || key === "=" || event.keyCode === 187)) {
+          event.preventDefault();
+          fontSize = Math.min(40, fontSize + 2);
+          render();
+        } else if (mod && (key === "-" || event.keyCode === 189)) {
+          event.preventDefault();
+          fontSize = Math.max(8, fontSize - 2);
+          render();
+        } else if (key === "f5" || event.keyCode === 116) {
+          event.preventDefault();
+          document.body.classList.toggle("no-wallpaper");
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
